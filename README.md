@@ -290,4 +290,5 @@ docker compose up -d --build
 ```bash
 python -c "import yaml; yaml.safe_load(open('.github/workflows/ci.yml'))"
 docker build -t test .
-pytest services/ -q
+pytest services/ -q#   d a n i i l l a b a  
+ 
