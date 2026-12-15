@@ -1,0 +1,154 @@
+openapi: 3.1.0
+info:
+  title: workspace-service
+  version: 1.0.0
+  description: Управление пространствами, местами, тарифами и расписанием
+paths:
+  /api/v1/spaces:
+    get:
+      tags: [public]
+      summary: Список пространств с пагинацией
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 0, default: 0 }
+        - in: query
+          name: size
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Список пространств
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, size, total]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Space' }
+                  page: { type: integer }
+                  size: { type: integer }
+                  total: { type: integer }
+        '400':
+          description: Неверные параметры
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /api/v1/spaces/{id}/slots:
+    get:
+      tags: [public]
+      summary: Свободные слоты пространства на дату
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: date
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Слоты
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Slot' }
+        '404':
+          description: Пространство не найдено
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /internal/v1/spaces/{id}/reserve:
+    post:
+      tags: [internal]
+      summary: Удержать место на 15 минут
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReserveRequest' }
+      responses:
+        '200':
+          description: Место удержано
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReserveResponse' }
+        '409':
+          description: Место уже занято
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /internal/v1/spaces/{id}/release:
+    post:
+      tags: [internal]
+      summary: Освободить удержание (компенсация)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReleaseRequest' }
+      responses:
+        '204':
+          description: Удержание снято
+components:
+  schemas:
+    Space:
+      type: object
+      required: [id, name, capacity]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        capacity: { type: integer }
+        tariffPerHour: { type: number, format: double }
+    Slot:
+      type: object
+      required: [id, startAt, endAt, available]
+      properties:
+        id: { type: string, format: uuid }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        available: { type: boolean }
+    ReserveRequest:
+      type: object
+      required: [bookingId, slotId]
+      properties:
+        bookingId: { type: string, format: uuid }
+        slotId: { type: string, format: uuid }
+        ttlSeconds: { type: integer, default: 900 }
+    ReserveResponse:
+      type: object
+      required: [bookingId, expiresAt]
+      properties:
+        bookingId: { type: string, format: uuid }
+        expiresAt: { type: string, format: date-time }
+    ReleaseRequest:
+      type: object
+      required: [bookingId]
+      properties:
+        bookingId: { type: string, format: uuid }
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string, format: uri }

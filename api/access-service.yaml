@@ -1,0 +1,70 @@
+openapi: 3.1.0
+info:
+  title: access-service
+  version: 1.0.0
+  description: Выдача QR-пропуска и проверка прохода
+paths:
+  /api/v1/passes/{bookingId}:
+    get:
+      tags: [public]
+      summary: Получить QR-пропуск по брони
+      parameters:
+        - in: path
+          name: bookingId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Пропуск
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pass' }
+        '404':
+          description: Пропуск не найден (бронь не подтверждена)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /internal/v1/access/verify:
+    post:
+      tags: [internal]
+      summary: Проверить пропуск на входе
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VerifyRequest' }
+      responses:
+        '200':
+          description: Результат проверки
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VerifyResponse' }
+components:
+  schemas:
+    Pass:
+      type: object
+      required: [bookingId, qrCode, validFrom, validTo]
+      properties:
+        bookingId: { type: string, format: uuid }
+        qrCode: { type: string }
+        validFrom: { type: string, format: date-time }
+        validTo: { type: string, format: date-time }
+    VerifyRequest:
+      type: object
+      required: [qrCode]
+      properties:
+        qrCode: { type: string }
+    VerifyResponse:
+      type: object
+      required: [allowed]
+      properties:
+        allowed: { type: boolean }
+        reason: { type: string }
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }

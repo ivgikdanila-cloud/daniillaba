@@ -1,0 +1,135 @@
+openapi: 3.1.0
+info:
+  title: booking-service
+  version: 1.0.0
+  description: Создание брони, удержание места, статус брони
+paths:
+  /api/v1/bookings:
+    post:
+      tags: [public]
+      summary: Создать бронь и удержать место на 15 минут
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateBookingRequest' }
+            example:
+              spaceId: "1042"
+              slotId: "5f0c7b1e-2a4d-4c8e-9b1a-7d3e2f1c0b9a"
+              seats: 2
+      responses:
+        '201':
+          description: Бронь создана и ожидает оплаты
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '409':
+          description: Место уже занято
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503':
+          description: workspace или payment недоступны
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+    get:
+      tags: [public]
+      summary: Список броней клиента
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 0, default: 0 }
+        - in: query
+          name: size
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Список броней
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, size, total]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Booking' }
+                  page: { type: integer }
+                  size: { type: integer }
+                  total: { type: integer }
+  /api/v1/bookings/{id}:
+    get:
+      tags: [public]
+      summary: Получить бронь
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Бронь
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '404':
+          description: Бронь не найдена
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+    delete:
+      tags: [public]
+      summary: Отменить бронь
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204':
+          description: Бронь отменена
+        '409':
+          description: Бронь уже подтверждена или истекла
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+components:
+  schemas:
+    CreateBookingRequest:
+      type: object
+      required: [spaceId, slotId, seats]
+      properties:
+        spaceId: { type: string }
+        slotId: { type: string, format: uuid }
+        seats: { type: integer, minimum: 1 }
+    Booking:
+      type: object
+      required: [id, status, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [PENDING_PAYMENT, CONFIRMED, CANCELLED, EXPIRED]
+        paymentUrl: { type: string, format: uri }
+        expiresAt: { type: string, format: date-time }
+        amount: { type: number, format: double }
+        currency: { type: string }
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string, format: uri }

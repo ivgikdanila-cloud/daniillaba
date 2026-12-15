@@ -1,0 +1,32 @@
+services:
+  workspace:
+    build: { context: . }
+    command: uvicorn services.workspace.main:app --host 0.0.0.0 --port 8001
+    ports: ["8001:8001"]
+
+  payment:
+    build: { context: . }
+    command: uvicorn services.payment.main:app --host 0.0.0.0 --port 8002
+    ports: ["8002:8002"]
+
+  booking:
+    build: { context: . }
+    command: uvicorn services.booking.main:app --host 0.0.0.0 --port 8003
+    ports: ["8003:8003"]
+    depends_on: [workspace, payment]
+
+  access:
+    build: { context: . }
+    command: uvicorn services.access.main:app --host 0.0.0.0 --port 8004
+    ports: ["8004:8004"]
+
+  gateway:
+    build: { context: . }
+    command: uvicorn services.gateway.main:app --host 0.0.0.0 --port 8000
+    ports: ["8000:8000"]
+    depends_on: [workspace, booking, payment, access]
+
+  mock_gateway:
+    build: { context: . }
+    command: uvicorn mocks.payment_gateway:app --host 0.0.0.0 --port 8090
+    ports: ["8090:8090"]

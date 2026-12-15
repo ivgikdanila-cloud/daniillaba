@@ -1,0 +1,112 @@
+openapi: 3.1.0
+info:
+  title: payment-service
+  version: 1.0.0
+  description: Создание платежа, приём результата от шлюза, возвраты
+paths:
+  /internal/v1/payments:
+    post:
+      tags: [internal]
+      summary: Создать платёж
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePaymentRequest' }
+      responses:
+        '201':
+          description: Платёж создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '402':
+          description: Платёж отклонён шлюзом
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /internal/v1/payments/{id}/callback:
+    post:
+      tags: [internal]
+      summary: Webhook от платёжного шлюза
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaymentCallback' }
+      responses:
+        '204':
+          description: Результат принят
+  /internal/v1/refunds:
+    post:
+      tags: [internal]
+      summary: Выполнить возврат
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefundRequest' }
+      responses:
+        '201':
+          description: Возврат создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refund' }
+components:
+  schemas:
+    CreatePaymentRequest:
+      type: object
+      required: [bookingId, amount, currency]
+      properties:
+        bookingId: { type: string, format: uuid }
+        amount: { type: number, format: double }
+        currency: { type: string, default: RUB }
+    Payment:
+      type: object
+      required: [id, status, paymentUrl]
+      properties:
+        id: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [INITIATED, SUCCEEDED, FAILED, REFUNDED]
+        paymentUrl: { type: string, format: uri }
+    PaymentCallback:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [SUCCEEDED, FAILED] }
+        reason: { type: string }
+    RefundRequest:
+      type: object
+      required: [paymentId, reason]
+      properties:
+        paymentId: { type: string, format: uuid }
+        reason: { type: string }
+    Refund:
+      type: object
+      required: [id, status]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [INITIATED, COMPLETED, FAILED] }
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
