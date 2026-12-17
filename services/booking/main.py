@@ -17,6 +17,7 @@ CANCELLED_EVENTS: List[dict] = []
 
 WORKSPACE_URL = "http://workspace:8001"
 PAYMENT_URL = "http://payment:8002"
+ACCESS_URL = "http://access:8004"
 
 
 class CreateBookingRequest(BaseModel):
@@ -52,29 +53,47 @@ async def _create_payment(booking_id: str, amount: float, idempotency_key: str):
         return r.json()
 
 
+async def on_payment_completed(event: dict):
+    bid = event.get("bookingId")
+    b = BOOKINGS.get(bid)
+    if b and b["status"] == "PENDING_PAYMENT":
+        b["status"] = "CONFIRMED"
+        await broker.publish("booking.confirmed", {"bookingId": bid})
+        async with httpx.AsyncClient() as client:
+            await client.post(
+                f"{ACCESS_URL}/internal/v1/events/booking",
+                json={"eventType": "booking.confirmed", "bookingId": bid},
+                timeout=5.0,
+            )
+
+
+async def on_payment_failed(event: dict):
+    bid = event.get("bookingId")
+    b = BOOKINGS.get(bid)
+    if not b or b["status"] != "PENDING_PAYMENT":
+        return
+    b["status"] = "CANCELLED"
+    res = RESERVATIONS.get(bid)
+    if res:
+        await _release(res["spaceId"], bid)
+    CANCELLED_EVENTS.append({"bookingId": bid, "reason": event.get("reason")})
+    await broker.publish("booking.cancelled", {"bookingId": bid})
+
+
 @app.on_event("startup")
 async def subscribe_events():
-    async def on_payment_completed(event):
-        bid = event.get("bookingId")
-        b = BOOKINGS.get(bid)
-        if b and b["status"] == "PENDING_PAYMENT":
-            b["status"] = "CONFIRMED"
-            await broker.publish("booking.confirmed", {"bookingId": bid})
-
-    async def on_payment_failed(event):
-        bid = event.get("bookingId")
-        b = BOOKINGS.get(bid)
-        if not b or b["status"] != "PENDING_PAYMENT":
-            return
-        b["status"] = "CANCELLED"
-        res = RESERVATIONS.get(bid)
-        if res:
-            await _release(res["spaceId"], bid)
-        CANCELLED_EVENTS.append({"bookingId": bid, "reason": event.get("reason")})
-        await broker.publish("booking.cancelled", {"bookingId": bid})
-
     broker.subscribe("payment.completed", on_payment_completed)
     broker.subscribe("payment.failed", on_payment_failed)
+
+
+@app.post("/internal/v1/events/payment")
+async def receive_payment_event(event: dict):
+    event_type = event.get("eventType")
+    if event_type == "payment.completed":
+        await on_payment_completed(event)
+    elif event_type == "payment.failed":
+        await on_payment_failed(event)
+    return {"ok": True}
 
 
 @app.post("/api/v1/bookings", status_code=201)

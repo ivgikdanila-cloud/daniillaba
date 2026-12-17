@@ -16,19 +16,27 @@ class VerifyRequest(BaseModel):
     qrCode: str
 
 
+async def on_booking_confirmed(event: dict):
+    bid = event.get("bookingId")
+    PASSES[bid] = {
+        "bookingId": bid,
+        "qrCode": f"QR-{uuid.uuid4().hex[:8]}",
+        "validFrom": "2026-12-20T09:00:00Z",
+        "validTo": "2026-12-20T13:00:00Z",
+    }
+    await broker.publish("access.granted", {"bookingId": bid})
+
+
 @app.on_event("startup")
 async def subscribe_events():
-    async def on_booking_confirmed(event):
-        bid = event.get("bookingId")
-        PASSES[bid] = {
-            "bookingId": bid,
-            "qrCode": f"QR-{uuid.uuid4().hex[:8]}",
-            "validFrom": "2026-12-20T09:00:00Z",
-            "validTo": "2026-12-20T13:00:00Z",
-        }
-        await broker.publish("access.granted", {"bookingId": bid})
-
     broker.subscribe("booking.confirmed", on_booking_confirmed)
+
+
+@app.post("/internal/v1/events/booking")
+async def receive_booking_event(event: dict):
+    if event.get("eventType") == "booking.confirmed":
+        await on_booking_confirmed(event)
+    return {"ok": True}
 
 
 @app.get("/api/v1/passes/{booking_id}")

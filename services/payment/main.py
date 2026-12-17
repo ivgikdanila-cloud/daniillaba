@@ -1,4 +1,5 @@
 import uuid
+import httpx
 from fastapi import FastAPI, Header
 from pydantic import BaseModel
 from typing import Dict, Optional
@@ -12,6 +13,8 @@ app.add_exception_handler(ProblemException, problem_handler)
 
 PAYMENTS: Dict[str, dict] = {}
 REFUNDS: Dict[str, dict] = {}
+
+BOOKING_URL = "http://booking:8003"
 
 
 class CreatePaymentRequest(BaseModel):
@@ -55,12 +58,16 @@ async def payment_webhook(payload: dict):
         raise ProblemException(404, "Payment not found", str(pid))
     p["status"] = status
     event_type = "payment.completed" if status == "SUCCEEDED" else "payment.failed"
-    await broker.publish(event_type, {
+    event = {
+        "eventType": event_type,
         "paymentId": pid,
         "bookingId": p["bookingId"],
         "amount": p["amount"],
         "reason": payload.get("reason"),
-    })
+    }
+    await broker.publish(event_type, event)
+    async with httpx.AsyncClient() as client:
+        await client.post(f"{BOOKING_URL}/internal/v1/events/payment", json=event, timeout=5.0)
     return {"ok": True}
 
 
